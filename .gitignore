@@ -1,0 +1,8 @@
+/DeveloperDocuments/
+
+# 探针构建产物与二进制（依赖清单和 SDL3.dll 随仓）
+/vis-probes/bin/
+*.exe
+
+# VIS 构建产物（bin/ 里放 exe 与随包 DLL；由 scripts/build.ps1 生成）
+/bin/
