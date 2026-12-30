@@ -68,6 +68,10 @@ vis-probes/
 │   ├── main.go             ← 探针 F2：交叉编译握手（五目标 + 无 Win32 泄漏）
 │   ├── seam/seam.go        ← 平台无关依赖夹具（go-sdl3/go-glyph/fsnotify/gopher-lua）
 │   └── VERDICT.md
+├── p18_multiwindow/
+│   ├── main.go             ← 探针 G1：多窗口（两个 SDL 窗口 + 两个 GL context）
+│   ├── win32_windows.go / win32_other.go
+│   └── VERDICT.md
 └── bin/                    ← 构建产物（不入库）
 ```
 
@@ -92,6 +96,7 @@ vis-probes/
 | E2 | `p15_gopherlua` | Lua 回调 panic 兜底、禁 os/io 逃逸、隔次调用 | PASS（panic 兜底、逃逸拦截、err/ok 交替、context 超时 200ms），见 [VERDICT.md](p15_gopherlua/VERDICT.md) |
 | F1 | `p16_zerowrite` | 运行期是否写注册表 / AppData / 用户目录（C2 零越界写入） | PASS（带驱动 allowlist；检测器有效；窗口 / AddFontFile 零写入；GL 驱动写 `HKCU\SOFTWARE\AMD\HKIDs` 在 allowlist 内；AddFontBytes 写 TEMP 为记录项），见 [VERDICT.md](p16_zerowrite/VERDICT.md) |
 | F2 | `p17_crossbuild` | `GOOS=linux/darwin` 交叉编译握手、无 Win32 泄漏（C1/C5） | PASS（五目标构建；冷缓存 93.97s < 120s；非 Windows 依赖图 0 Win32 泄漏），见 [VERDICT.md](p17_crossbuild/VERDICT.md) |
+| G1 | `p18_multiwindow` | 同进程两个 SDL 窗口、各自 GL 3.3 context：事件按 WindowID、钩子按 HWND、空闲 CPU、销毁后主窗口存活；可撕下窗口的前提 | FAIL（D 未过：双窗口空闲 CPU 1.5s 0~7%、5s 0.85~1.71% >1%；A/B/C/E 通过；单窗口对照 0.0000%），见 [VERDICT.md](p18_multiwindow/VERDICT.md) |
 
 ## 运行方式
 
@@ -115,6 +120,7 @@ go build -o bin\p14_fsnotify.exe .\p14_fsnotify
 go build -o bin\p15_gopherlua.exe .\p15_gopherlua
 go build -o bin\p16_zerowrite.exe .\p16_zerowrite
 go build -o bin\p17_crossbuild.exe .\p17_crossbuild
+go build -o bin\p18_multiwindow.exe .\p18_multiwindow
 copy third_party\SDL3\SDL3.dll bin\SDL3.dll
 copy third_party\SDL3_ttf\SDL3_ttf.dll bin\SDL3_ttf.dll   ← A4 画中文用
 cd bin
@@ -141,6 +147,7 @@ cd bin
 .\p15_gopherlua.exe     ← E2 GopherLua 沙箱（纯 Go，无窗口，约 1 秒）
 .\p16_zerowrite.exe     ← F1 零写入（注册表重定向 + 文件 trap；约 30 秒，需 SDL3.dll；-allow-driver 默认开）
 .\p17_crossbuild.exe    ← F2 交叉编译握手（五目标冷缓存；约 1.5 分钟）
+.\p18_multiwindow.exe   ← G1 多窗口（约 4~5 秒；-single/-child-no-gl/-share-context/-no-warmup/-no-hook/-idle-ms/-diag-threads 可诊断对照）
 ```
 
 > `p03_groupN.exe` 的默认组由编译期 `-ldflags "-X main.defaultGroup=N"` 注入；
