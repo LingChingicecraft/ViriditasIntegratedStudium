@@ -3,7 +3,8 @@
 // 这个包只负责“把零件接起来”，不承载业务逻辑：
 //   - 窗口/输入的 SDL 初始化；
 //   - GL 属性、窗口、context 的启动顺序；
-//   - 呼吸循环（阻塞等事件 + 脏标记重绘）。
+//   - 事件观察者与消息钩子的接线；
+//   - 把主循环交给 engine（engine.go）。
 //
 // 启动顺序（B1 探针已实证，顺序错了会静默失败）：
 //  1. SDL_LoadLibrary → SDL_Init(VIDEO)
@@ -21,6 +22,10 @@
 //
 // 主循环是呼吸循环：SDL_WaitEventTimeout 阻塞等事件，只有脏了才重绘。
 // 这样待机 CPU ≈ 0%（B2 实测最差一次 0.52%，多次为 0.0000%）。
+//
+// 动态拖拽（A2b）：模态拖拽期间事件泵被扣留，主循环走不到绘制段；
+// 所以这里装一个 SDL_AddEventWatch，让事件观察者在拖拽期间补跑完整帧，
+// 并用 platform_win 的消息钩子捕获 WM_ENTERSIZEMOVE/EXITSIZEMOVE。
 package app
 
 import (
@@ -28,9 +33,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render/gl"
+	platformwin "github.com/LingChingicecraft/ViriditasIntegratedStudium/platform_win"
 	"github.com/Zyko0/go-sdl3/sdl"
 )
 
@@ -49,8 +54,8 @@ type Options struct {
 // 返回错误时说明启动失败（DLL 加载、SDL 初始化、GL 建上下文或版本不对）；
 // 正常关闭窗口返回 nil。
 //
-// 资源清理顺序与创建顺序相反：先销毁 context，再销毁窗口，最后 Quit。
-// 这是 SDL 的要求，也是 A2b 探针验证过的顺序。
+// 资源清理顺序与创建顺序相反：先卸事件观察者/消息钩子，再删快照，
+// 然后销毁 context、窗口，最后 Quit。这是 SDL 的要求，也是 A2b 探针验证过的顺序。
 func Run(opts Options) error {
 	// 1. 定位并加载 SDL3 动态库。
 	//    单文件夹分发（C3）要求 DLL 与 exe 放在一起，所以优先找 exe 同目录。
@@ -125,8 +130,32 @@ func Run(opts Options) error {
 	//    忽略错误：个别平台不支持该设置，不应因此阻止启动。
 	_ = sdl.GL_SetSwapInterval(0)
 
-	// 9. 进入呼吸循环。
-	return loop(win, opts.SmokeSecs)
+	// 9. 创建运行时核心（快照 + 帧节拍 + 状态位）。
+	//    必须在 GL context 建好之后：快照的首次 Capture 需要 GL。
+	eng := newEngine(win)
+	// 快照持有 GL 对象，必须在 context 销毁之前释放。
+	defer eng.close()
+
+	// 10. 装事件观察者：拖拽期间由它补帧、非拖拽暴露时回放快照。
+	//     EventFilter 是一个函数指针，必须保持存活到 RemoveEventWatch；
+	//     这里用局部变量持有，defer 顺序保证先移除再退出。
+	filter := sdl.NewEventFilter(eng.watchEvent)
+	if err := sdl.AddEventWatch(filter); err != nil {
+		return fmt.Errorf("AddEventWatch: %w", err)
+	}
+	defer sdl.RemoveEventWatch(filter)
+
+	// 11. 装 Windows 消息钩子：捕获模态拖拽的开始/结束。
+	//     非 Windows 平台返回 ErrUnsupported；动态拖拽只是 Windows 特性，
+	//     其余平台降级为普通事件流（不阻塞启动）。
+	hook, err := platformwin.NewMessageHook(dll, eng.onSizeMove)
+	if err == nil {
+		// 钩子必须在窗口销毁之前卸下（回调里会引用窗口）。
+		defer hook.Close()
+	}
+
+	// 12. 进入呼吸循环。
+	return eng.loop(opts.SmokeSecs)
 }
 
 // resolveSDLDLL 决定 SDL3.dll 的路径：显式参数 > exe 同目录 > 系统搜索路径。
@@ -151,91 +180,4 @@ func resolveSDLDLL(explicit string) (string, error) {
 	}
 	// 退回 go-sdl3 的平台默认名（Windows 上是 "SDL3.dll"）。
 	return sdl.Path(), nil
-}
-
-// loop 是呼吸循环：阻塞等事件；只有事件需要重绘时才画。
-//
-// 设计（设计文档 §5.5）：
-//   - SDL_WaitEventTimeout 阻塞等待，避免忙轮询（B2：轮询待机 CPU 3.1%~9.4%）；
-//   - 只把 EXPOSED / RESIZED / PIXEL_SIZE_CHANGED 当作“需要重绘”；
-//   - 其余事件（键盘、鼠标等）P1 阶段先忽略，后续接入 UI 事件路由。
-//
-// 状态显示（status.go）：每次真正重绘时，把像素尺寸与帧号写进标题、
-// 把尺寸映射成清屏色。这样“帧号在空闲时不增长、resize 后 +1”就是
-// 脏标记工作的直接证据，不需要看日志或抓帧。
-//
-// smokeSecs > 0 时，每轮循环检查一次截止时间，到点自动退出（冒烟测试用）。
-// 超时 500ms 只是为了让截止时间检查有一个上界，不改变阻塞语义。
-//
-// 注意：动态拖拽（A2b）还没接入。等窗口稳定后，这里会加入
-// SDL_AddEventWatch + platform_win 的消息钩子，处理拖拽期间的补帧。
-func loop(win *sdl.Window, smokeSecs int) error {
-	dirty := true
-	var ev sdl.Event
-	// frames 是“真正画出来的帧数”，只在 draw 成功后递增。
-	// 空闲等待事件时它不变，所以标题里的帧号能区分“重绘过”与“只是活着”。
-	frames := 0
-	// 只有冒烟模式才计算截止时间；正常模式 deadline 为零值，永不触发。
-	var deadline time.Time
-	if smokeSecs > 0 {
-		deadline = time.Now().Add(time.Duration(smokeSecs) * time.Second)
-	}
-	for {
-		if !deadline.IsZero() && !time.Now().Before(deadline) {
-			return nil
-		}
-		// 阻塞等事件；超时返回 false，继续下一轮（同时给截止时间一个检查点）。
-		if !sdl.WaitEventTimeout(&ev, 500) {
-			continue
-		}
-		switch ev.Type {
-		case sdl.EVENT_QUIT, sdl.EVENT_WINDOW_CLOSE_REQUESTED:
-			// 用户关闭窗口：正常退出。
-			return nil
-		case sdl.EVENT_WINDOW_EXPOSED, sdl.EVENT_WINDOW_RESIZED,
-			sdl.EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-			// 窗口需要重画：暴露（被遮挡后重新露出）、尺寸变化、像素尺寸变化。
-			// 只认 EXPOSED 会有黑窗期（A2b 的 C++ 侧实测），所以三种都认。
-			dirty = true
-		}
-		if !dirty {
-			continue
-		}
-		if err := draw(win, frames+1); err != nil {
-			return err
-		}
-		frames++
-		dirty = false
-	}
-}
-
-// draw 画一帧，并刷新状态显示（标题 + 清屏色）。
-//
-// 目前没有批渲染器、没有 UI，所以这一步只验证 GL 链路真的能出像素：
-// 清屏 + Swap。清屏色由尺寸决定（status.go），不是固定的深色底——
-// 这样 resize 后颜色变化能直接证明这一帧是新画的，而不是旧帧被拉伸。
-//
-// frame 从 1 开始，表示这是第几次成功绘制；它只写进标题，不参与渲染。
-func draw(win *sdl.Window, frame int) error {
-	// 用像素尺寸而不是逻辑尺寸：DPI 缩放下两者不同（A6 坐标链）。
-	w, h, err := win.SizeInPixels()
-	if err != nil {
-		return fmt.Errorf("SizeInPixels: %w", err)
-	}
-	if w <= 0 || h <= 0 {
-		// 窗口最小化时像素尺寸可能为 0，跳过本帧即可。
-		// 注意：跳过时不改标题、不递增帧号，所以最小化期间帧号也不会动。
-		return nil
-	}
-	// 状态显示：先更新标题（用户可见），再按尺寸决定清屏色。
-	// 标题设置失败不致命：窗口照常渲染，只是外部少一个观测点。
-	_ = win.SetTitle(statusTitle(w, h, frame))
-	gl.Viewport(0, 0, w, h)
-	c := clearColor(w, h)
-	gl.ClearColor(c[0], c[1], c[2], c[3])
-	gl.Clear(gl.ColorBufferBit)
-	if err := sdl.GL_SwapWindow(win); err != nil {
-		return fmt.Errorf("GL_SwapWindow: %w", err)
-	}
-	return nil
 }
