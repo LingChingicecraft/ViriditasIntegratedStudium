@@ -42,6 +42,39 @@ const (
 
 	// ColorBufferBit 是 glClear 的 mask 位。
 	ColorBufferBit = 0x00004000
+
+	// 以下是快照 FBO（动态拖拽用）需要的常量。
+	// 快照 = 把默认帧缓冲 1:1 blit 进一个 RGBA8 纹理，再从纹理画回去。
+	// 这些常量按用途分组：纹理格式、过滤/环绕、FBO、状态位。
+	// 值来自 glcorearb.h；改了这里必须同时改探针 A2b 的对照实现，
+	// 否则两边对 GL 状态的理解会分叉。
+	Texture2D    uint32 = 0x0DE1
+	Rgba8        int32  = 0x8058
+	Rgba         uint32 = 0x1908
+	UnsignedByte uint32 = 0x1401
+
+	// 纹理过滤/环绕：快照是 1:1 复制，用最近邻即可；环绕必须 clamp。
+	// 用线性过滤会在 1:1 时引入不必要的插值（虽然尺寸相同时结果一样），
+	// 用 repeat 会在窗口边缘采到对侧像素，产生一条亮线。
+	TextureMinFilter uint32 = 0x2801
+	TextureMagFilter uint32 = 0x2800
+	Nearest          int32  = 0x2600
+	TextureWrapS     uint32 = 0x2802
+	TextureWrapT     uint32 = 0x2803
+	ClampToEdge      int32  = 0x812F
+
+	// 帧缓冲对象（FBO）相关。
+	// ReadFramebuffer/DrawFramebuffer 要分开绑：core 3.3 里
+	// glBindFramebuffer(GL_FRAMEBUFFER) 会同时影响读写，blit 时容易读错缓冲。
+	Framebuffer         uint32 = 0x8D40
+	ReadFramebuffer     uint32 = 0x8CA8
+	DrawFramebuffer     uint32 = 0x8CA9
+	ColorAttachment0    uint32 = 0x8CE0
+	FramebufferComplete uint32 = 0x8CD5
+
+	// ScissorTest 是 glEnable/glDisable 的能力位。
+	// 快照 blit 前必须关掉它，否则只复制被 scissor 裁过的一部分。
+	ScissorTest uint32 = 0x0C11
 )
 
 // 运行时绑定的入口。Bind 成功前全部为 nil，调用前必须确保已 Bind。
@@ -59,6 +92,19 @@ var (
 	Disable     func(cap uint32)
 	Scissor     func(x, y, w, h int32)
 	GetStringi  func(name, index uint32) *byte
+
+	// 快照 FBO 相关入口（动态拖拽用）。
+	GenTextures            func(n int32, textures *uint32)
+	BindTexture            func(target, texture uint32)
+	TexImage2D             func(target uint32, level, internalformat, width, height, border int32, format, typ uint32, pixels unsafe.Pointer)
+	TexParameteri          func(target, pname uint32, param int32)
+	GenFramebuffers        func(n int32, ids *uint32)
+	BindFramebuffer        func(target, fb uint32)
+	FramebufferTexture2D   func(target, attachment, textarget, texture uint32, level int32)
+	CheckFramebufferStatus func(target uint32) uint32
+	BlitFramebuffer        func(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1 int32, mask, filter uint32)
+	DeleteFramebuffers     func(n int32, ids *uint32)
+	DeleteTextures         func(n int32, ids *uint32)
 )
 
 // Bind 通过 SDL_GL_GetProcAddress + purego 绑定所需入口。
@@ -86,6 +132,18 @@ func Bind() error {
 		{"glScissor", &Scissor},
 		// 扩展枚举（P2 查询能力用）。
 		{"glGetStringi", &GetStringi},
+		// 快照 FBO（动态拖拽的“上一帧”）。
+		{"glGenTextures", &GenTextures},
+		{"glBindTexture", &BindTexture},
+		{"glTexImage2D", &TexImage2D},
+		{"glTexParameteri", &TexParameteri},
+		{"glGenFramebuffers", &GenFramebuffers},
+		{"glBindFramebuffer", &BindFramebuffer},
+		{"glFramebufferTexture2D", &FramebufferTexture2D},
+		{"glCheckFramebufferStatus", &CheckFramebufferStatus},
+		{"glBlitFramebuffer", &BlitFramebuffer},
+		{"glDeleteFramebuffers", &DeleteFramebuffers},
+		{"glDeleteTextures", &DeleteTextures},
 	}
 	for _, e := range entries {
 		fp := sdl.GL_GetProcAddress(e.name)
