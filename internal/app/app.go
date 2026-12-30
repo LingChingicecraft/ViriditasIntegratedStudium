@@ -160,6 +160,10 @@ func resolveSDLDLL(explicit string) (string, error) {
 //   - 只把 EXPOSED / RESIZED / PIXEL_SIZE_CHANGED 当作“需要重绘”；
 //   - 其余事件（键盘、鼠标等）P1 阶段先忽略，后续接入 UI 事件路由。
 //
+// 状态显示（status.go）：每次真正重绘时，把像素尺寸与帧号写进标题、
+// 把尺寸映射成清屏色。这样“帧号在空闲时不增长、resize 后 +1”就是
+// 脏标记工作的直接证据，不需要看日志或抓帧。
+//
 // smokeSecs > 0 时，每轮循环检查一次截止时间，到点自动退出（冒烟测试用）。
 // 超时 500ms 只是为了让截止时间检查有一个上界，不改变阻塞语义。
 //
@@ -168,6 +172,9 @@ func resolveSDLDLL(explicit string) (string, error) {
 func loop(win *sdl.Window, smokeSecs int) error {
 	dirty := true
 	var ev sdl.Event
+	// frames 是“真正画出来的帧数”，只在 draw 成功后递增。
+	// 空闲等待事件时它不变，所以标题里的帧号能区分“重绘过”与“只是活着”。
+	frames := 0
 	// 只有冒烟模式才计算截止时间；正常模式 deadline 为零值，永不触发。
 	var deadline time.Time
 	if smokeSecs > 0 {
@@ -194,18 +201,22 @@ func loop(win *sdl.Window, smokeSecs int) error {
 		if !dirty {
 			continue
 		}
-		if err := draw(win); err != nil {
+		if err := draw(win, frames+1); err != nil {
 			return err
 		}
+		frames++
 		dirty = false
 	}
 }
 
-// draw 画一帧：目前只清屏成 VIS 的深色底。后续接入批渲染器。
+// draw 画一帧，并刷新状态显示（标题 + 清屏色）。
 //
-// 现在没有批渲染器、没有 UI，所以这一步只是验证 GL 链路真的能出像素：
-// 清屏 + Swap。深色底 #161A24 与 A4 探针一致，方便肉眼对照。
-func draw(win *sdl.Window) error {
+// 目前没有批渲染器、没有 UI，所以这一步只验证 GL 链路真的能出像素：
+// 清屏 + Swap。清屏色由尺寸决定（status.go），不是固定的深色底——
+// 这样 resize 后颜色变化能直接证明这一帧是新画的，而不是旧帧被拉伸。
+//
+// frame 从 1 开始，表示这是第几次成功绘制；它只写进标题，不参与渲染。
+func draw(win *sdl.Window, frame int) error {
 	// 用像素尺寸而不是逻辑尺寸：DPI 缩放下两者不同（A6 坐标链）。
 	w, h, err := win.SizeInPixels()
 	if err != nil {
@@ -213,10 +224,15 @@ func draw(win *sdl.Window) error {
 	}
 	if w <= 0 || h <= 0 {
 		// 窗口最小化时像素尺寸可能为 0，跳过本帧即可。
+		// 注意：跳过时不改标题、不递增帧号，所以最小化期间帧号也不会动。
 		return nil
 	}
+	// 状态显示：先更新标题（用户可见），再按尺寸决定清屏色。
+	// 标题设置失败不致命：窗口照常渲染，只是外部少一个观测点。
+	_ = win.SetTitle(statusTitle(w, h, frame))
 	gl.Viewport(0, 0, w, h)
-	gl.ClearColor(0.086, 0.102, 0.141, 1) // #161A24，与 A4 探针的深色底一致
+	c := clearColor(w, h)
+	gl.ClearColor(c[0], c[1], c[2], c[3])
 	gl.Clear(gl.ColorBufferBit)
 	if err := sdl.GL_SwapWindow(win); err != nil {
 		return fmt.Errorf("GL_SwapWindow: %w", err)
