@@ -72,6 +72,10 @@ vis-probes/
 │   ├── main.go             ← 探针 G1：多窗口（两个 SDL 窗口 + 两个 GL context）
 │   ├── win32_windows.go / win32_other.go
 │   └── VERDICT.md
+├── p19_win32control/
+│   ├── main.go             ← 探针 G1b：纯 Win32 双窗口对照（无 SDL/GL）
+│   ├── win32_windows.go / win32_other.go
+│   └── VERDICT.md
 └── bin/                    ← 构建产物（不入库）
 ```
 
@@ -97,6 +101,7 @@ vis-probes/
 | F1 | `p16_zerowrite` | 运行期是否写注册表 / AppData / 用户目录（C2 零越界写入） | PASS（带驱动 allowlist；检测器有效；窗口 / AddFontFile 零写入；GL 驱动写 `HKCU\SOFTWARE\AMD\HKIDs` 在 allowlist 内；AddFontBytes 写 TEMP 为记录项），见 [VERDICT.md](p16_zerowrite/VERDICT.md) |
 | F2 | `p17_crossbuild` | `GOOS=linux/darwin` 交叉编译握手、无 Win32 泄漏（C1/C5） | PASS（五目标构建；冷缓存 93.97s < 120s；非 Windows 依赖图 0 Win32 泄漏），见 [VERDICT.md](p17_crossbuild/VERDICT.md) |
 | G1 | `p18_multiwindow` | 同进程两个 SDL 窗口、各自 GL 3.3 context：事件按 WindowID、钩子按 HWND、空闲 CPU、销毁后主窗口存活；可撕下窗口的前提 | FAIL（D 未过：双窗口空闲 CPU 1.5s 0~7%、5s 0.85~1.71% >1%；A/B/C/E 通过；单窗口对照 0.0000%），见 [VERDICT.md](p18_multiwindow/VERDICT.md) |
+| G1b | `p19_win32control` | 纯 Win32 双窗口对照：不用 SDL/GL，判断双窗口空闲 1 tick 是否 SDL/GL 特有 | PASS（对照有效；阳性：纯 Win32 双窗口 10 次中 4 次 ≥1 tick，单窗口 10/10 为 0；1% 非 SDL/GL 特有），见 [VERDICT.md](p19_win32control/VERDICT.md) |
 
 ## 运行方式
 
@@ -121,6 +126,7 @@ go build -o bin\p15_gopherlua.exe .\p15_gopherlua
 go build -o bin\p16_zerowrite.exe .\p16_zerowrite
 go build -o bin\p17_crossbuild.exe .\p17_crossbuild
 go build -o bin\p18_multiwindow.exe .\p18_multiwindow
+go build -o bin\p19_win32control.exe .\p19_win32control
 copy third_party\SDL3\SDL3.dll bin\SDL3.dll
 copy third_party\SDL3_ttf\SDL3_ttf.dll bin\SDL3_ttf.dll   ← A4 画中文用
 cd bin
@@ -148,6 +154,7 @@ cd bin
 .\p16_zerowrite.exe     ← F1 零写入（注册表重定向 + 文件 trap；约 30 秒，需 SDL3.dll；-allow-driver 默认开）
 .\p17_crossbuild.exe    ← F2 交叉编译握手（五目标冷缓存；约 1.5 分钟）
 .\p18_multiwindow.exe   ← G1 多窗口（约 4~5 秒；-single/-child-no-gl/-share-context/-no-warmup/-no-hook/-idle-ms/-diag-threads 可诊断对照）
+.\p19_win32control.exe  ← G1b 纯 Win32 双窗口对照（无 SDL/GL；约 10 秒；-idle-ms/-quiet-ms/-warmup-ms）
 ```
 
 > `p03_groupN.exe` 的默认组由编译期 `-ldflags "-X main.defaultGroup=N"` 注入；
