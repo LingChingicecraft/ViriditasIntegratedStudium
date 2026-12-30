@@ -113,6 +113,59 @@ C 的两个 HWND 计数都是 2/2（900ms 的显式投递，另加系统在 SetS
    需要把 D 判据的目标从 1.0% 放宽、接受约 1% 的平均开销，或另开探针定位并消除 OS/驱动
    的后台开销。若只关心功能正确性，A/B/C/E 的结果已经支持继续设计，但不应把 D 写成通过。
 
+## 外部调研：SDL3 双窗口空闲 1% 是否“正常”（2026-12-30 联网）
+
+目的：判断 D 的 1% 空闲 CPU 是否属于本探针等待/循环代码的质量问题。检索了 SDL 3.4.18
+源码、SDL issue、SDL 论坛和 Microsoft 文档，结果如下。
+
+1. **SDL3 的 Windows 等待路径是阻塞的，不是轮询。**
+   `WIN_WaitEventTimeout` 调
+   [`MsgWaitForMultipleObjects(0, NULL, FALSE, timeout, QS_ALLINPUT)`](https://github.com/libsdl-org/SDL/blob/release-3.4.18/src/video/windows/SDL_windowsevents.c#L2527-L2538)；
+   Microsoft 文档说明该函数在输入到达或超时前让线程进入等待状态
+   （[MsgWaitForMultipleObjects](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-msgwaitformultipleobjects)）。
+   `SDL_WaitEventTimeoutNS` 泵一次事件后选定 wakeup window，再进入设备等待
+   （[SDL_events.c](https://github.com/libsdl-org/SDL/blob/release-3.4.18/src/events/SDL_events.c#L1594-L1648)、
+   [#L1680-L1774](https://github.com/libsdl-org/SDL/blob/release-3.4.18/src/events/SDL_events.c#L1680-L1774)）。
+   SDL issue [#9177](https://github.com/libsdl-org/SDL/issues/9177) 的提交说明也明确：Windows 改用
+   `MsgWaitForMultipleObjects()` 直接等待输入，不再用定时器消息的 hack。
+2. **旧版“等待时 CPU 偏高”是 SDL 自己修掉的。** SDL2 曾经在等待中每 1ms 轮询一次；issue
+   [#3976](https://github.com/libsdl-org/SDL/issues/3976) 和 PR
+   [#4419](https://github.com/libsdl-org/SDL/pull/4419) 把它改成真正的阻塞等待。SDL 论坛 2021 年
+   的 [Patch for SDL_WaitEvent to avoid using CPU while waiting an event](https://discourse.libsdl.org/t/patch-for-sdl-waitevent-to-avoid-using-cpu-while-waiting-an-event/28555)
+   记录了这件事，并明确说补丁把 CPU 降到 0。⇒ **SDL 的预期是空闲 ~0%，不是 1%。**
+3. **SDL 3.4.18 的已知 busy-loop 是 Android 专用。** issue
+   [#16713](https://github.com/libsdl-org/SDL/issues/16713)（Android: `SDL_WaitEventTimeout()` busy-loops，
+   报告版本正是 3.4.18）和 [#16601](https://github.com/libsdl-org/SDL/issues/16601)（Android 100% CPU）
+   都在 2026-11 修复，涉及 Android 分支的 poll sentinel；Windows 不走这条路径。SDL 2.30 的 Windows
+   等待回归（[#9177](https://github.com/libsdl-org/SDL/issues/9177)）也在 2024 修掉。
+4. **公开的“高 CPU”案例主要是应用自身的行为，不符合本探针。**
+   - [#4801](https://github.com/libsdl-org/SDL/issues/4801)：每帧调用 `SDL_PollEvent()` + 1000Hz 鼠标，
+     CPU 主要耗在 `PeekMessage`；不是空闲等待。
+   - [#10475](https://github.com/libsdl-org/SDL/issues/10475)：`SDL_RenderPresent()` 在关闭 vsync
+     时持续渲染导致高 CPU；不是空闲等待。
+   - SDL 论坛 [idle not at 0%](https://discourse.libsdl.org/t/idle-not-at-0/60071)（2025，SDL3/Linux）：
+     用户用 `SDL_Delay(10)` 的循环看到 **0.7%** 空闲 CPU；改用 `SDL_WaitEvent()` 后为 0%，回复把开销
+     归因于每秒约 100 次唤醒/系统调用。本探针在 1.5s 内只有 3~4 次外层循环，远低于这个唤醒频率。
+   - SDL 论坛 [Multiple renderers slow down](https://discourse.libsdl.org/t/sdl3-x-multiple-renderers-slow-down/52346)
+     （2024）讨论的是多窗口/多 renderer **持续渲染**的每窗口开销，并未把“空闲 1%”说成正常。
+   - SDL 论坛 [SDL_WaitEventTimeout still taking small amounts of CPU time](https://discourse.libsdl.org/t/sdl-waiteventtimeout-still-taking-small-amounts-of-cpu-time/43519)
+     （2023，macOS/SDL 2.24.1）确实报告了“少量 CPU”，但帖子没有得到“这是正常值”的结论；
+     它更像是“小残留是否存在”的提问，而不是 SDL 的规格。
+
+**调研结论**：
+
+- **没有找到任何公开资料说“SDL3 双窗口空闲 1% 是正常现象”。** SDL 的设计和修复历史都把
+  正确阻塞的等待路径指向 ~0% CPU；1% 不是 SDL 文档化的多窗口成本。
+- **也没有找到 Windows 多窗口等待路径本身空转的 SDL issue。** 已知的 3.4.18 busy-loop 是
+  Android 专用；旧版 1ms 轮询已在 SDL2 时代修掉。
+- **本探针没有落在这些已知代码问题里**：它使用标准 `SDL_WaitEventTimeout`；D 测量期间事件=0、
+  帧增量=0、外层循环 3~4 次/1.5s；单窗口对照始终 0.0000%。因此“轮询/未阻塞/持续渲染”这几类
+  代码质量问题都不成立。
+- **仍未完全定位的最后一段**：第二个顶层窗口关联到的 OS/驱动后台活动被计入进程 CPU
+  （Windows 15.6ms 粒度下 1 tick = 1.04%/1.5s）。要彻底把“SDL 多窗口”与“OS/驱动”分开，还需
+  纯 Win32 双窗口对照、隐藏窗口对照或 ETW/procmon；本轮没有做，故 **D 仍按原判据 FAIL**，
+  不把 1% 改写成“正常”。
+
 ## 边界与未验证
 
 - 只有一台 Windows 机器、一个 GPU（AMD Radeon）；未测 NVIDIA/Intel/软件渲染，未测
