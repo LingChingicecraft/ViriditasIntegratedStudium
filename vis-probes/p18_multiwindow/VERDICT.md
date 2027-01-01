@@ -6,7 +6,7 @@
 **依赖**：go-sdl3 v0.1.4、purego v0.10.2（无新增依赖）
 **日志**：`vis-probes/bin/g1_multiwindow.txt`（最终一次默认运行）、`g1_dual_fail.txt`（代表性失败）、`g1_single.txt`（单窗口对照）、`g1_childnogl.txt`（子窗口不建 GL context 对照）、`g1_share.txt`（共享 context 对照）
 
-## 探针问题（《UI设计文档.md》§5.5、§6.4）
+## 探针问题（《设计文档/08-终端与Shell.md》§5.5、§6.4）
 
 - 同一进程两个 SDL 窗口，各自建独立的 GL 3.3 core context，能否同时存活、各自 Swap？
 - 事件队列能否用 `WindowID` 正确区分两个窗口的 `EXPOSED` / `RESIZED` / `CLOSE`？
