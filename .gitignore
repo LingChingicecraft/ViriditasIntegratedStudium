@@ -6,3 +6,6 @@
 
 # VIS 构建产物（bin/ 里放 exe 与随包 DLL；由 scripts/build.ps1 生成）
 /bin/
+
+# VIS 的 F5 最小构建环产物（build/ 含构建缓存与产物；不入库）
+/build/
