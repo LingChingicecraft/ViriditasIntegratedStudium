@@ -189,7 +189,7 @@ func sendLine(p pty.Pty, s string) error {
 	select {
 	case err := <-ch:
 		return err
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		return fmt.Errorf("写入超时: %q", s)
 	}
 }
@@ -301,6 +301,12 @@ func runShell(profile shellProfile, cwd string, timeout time.Duration, id string
 	// 给 shell 一点初始化和读 profile 的时间，再发命令。
 	time.Sleep(250 * time.Millisecond)
 
+	// 在发命令前验证 go-pty Resize + cvt Resize，避免把 resize 与 exit 挤在一起。
+	if err := p.Resize(100, 30); err == nil {
+		emu.Resize(100, 30)
+		res.ResizeOK = emu.Width() == 100 && emu.Height() == 30
+	}
+
 	processExited := false
 	for i, line := range shellCommands(profile, id) {
 		select {
@@ -348,12 +354,6 @@ func runShell(profile shellProfile, cwd string, timeout time.Duration, id string
 	res.CwdOK = strings.Contains(strings.ToLower(rawText), expectedCwdLine(profile, cwd))
 
 	if !processExited {
-		// 验证 go-pty Resize + cvt Resize 可调用。
-		if err := p.Resize(100, 30); err == nil {
-			emu.Resize(100, 30)
-			res.ResizeOK = emu.Width() == 100 && emu.Height() == 30
-		}
-
 		// 结束 shell，并等待进程退出。
 		_ = sendLine(p, "exit 0")
 		select {

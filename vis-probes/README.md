@@ -106,7 +106,7 @@ vis-probes/
 | F2 | `p17_crossbuild` | `GOOS=linux/darwin` 交叉编译握手、无 Win32 泄漏（C1/C5） | PASS（五目标构建；冷缓存 93.97s < 120s；非 Windows 依赖图 0 Win32 泄漏），见 [VERDICT.md](p17_crossbuild/VERDICT.md) |
 | G1 | `p18_multiwindow` | 同进程两个 SDL 窗口、各自 GL 3.3 context：事件按 WindowID、钩子按 HWND、空闲 CPU、销毁后主窗口存活；可撕下窗口的前提 | FAIL（D 未过：双窗口空闲 CPU 1.5s 0~7%、5s 0.85~1.71% >1%；A/B/C/E 通过；单窗口对照 0.0000%），见 [VERDICT.md](p18_multiwindow/VERDICT.md) |
 | G1b | `p19_win32control` | 纯 Win32 双窗口对照：不用 SDL/GL，判断双窗口空闲 1 tick 是否 SDL/GL 特有 | PASS（对照有效；阳性：纯 Win32 双窗口 10 次中 4 次 ≥1 tick，单窗口 10/10 为 0；1% 非 SDL/GL 特有），见 [VERDICT.md](p19_win32control/VERDICT.md) |
-| G2 | `p20_embeddedterm` | cvt + go-pty（ConPTY）跑 cmd / Windows PowerShell / Git Bash / MSYS2：中文、CWD、Resize、cvt 网格/滚动缓冲/draw list、C2 历史写入、退出清理 | PASS（四种 shell 全部通过；cvt 网格 API 通过；PowerShell/bash 写历史文件；WSL/PS7 未装）；见 [VERDICT.md](p20_embeddedterm/VERDICT.md) |
+| G2 | `p20_embeddedterm` | cvt + go-pty（ConPTY）跑 cmd / Windows PowerShell 5.1 / PowerShell 7 / Git Bash / MSYS2：中文、CWD、Resize、cvt 网格/滚动缓冲/draw list、C2 历史写入、退出清理 | PASS（五种 shell 全部通过；cvt 网格 API 通过；PowerShell/bash 写历史文件；WSL 未装）；见 [VERDICT.md](p20_embeddedterm/VERDICT.md) |
 
 ## 运行方式
 
@@ -176,4 +176,5 @@ E1 依赖 `github.com/fsnotify/fsnotify v1.10.1`，E2 依赖
 F1/F2 还直接依赖 `golang.org/x/sys v0.50.0`（F1 的 `RegOverridePredefKey`、
 F2 的依赖图检查）；F1 需要 `bin\SDL3.dll`。
 G2 额外依赖 `charm.land/cvt v1.1.0` 与 `github.com/aymanbagabas/go-pty v0.2.3`
-（均纯 Go，`CGO_ENABLED=0`）。
+（均纯 Go，`CGO_ENABLED=0`）。PowerShell 7 从 PATH、Program Files、`%LOCALAPPDATA%\Programs\PowerShell\7`
+或 WindowsApps 发现。

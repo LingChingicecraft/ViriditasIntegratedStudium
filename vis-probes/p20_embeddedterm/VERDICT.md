@@ -3,18 +3,21 @@
 **日期**：2027-01-01
 **机器**：Windows x64（win-amd64，10.0.26300 / 26H2），Go 1.27.5，`CGO_ENABLED=0`
 **依赖**：`charm.land/cvt v1.1.0`、`github.com/aymanbagabas/go-pty v0.2.3`
+**PowerShell 7**：`7.7.1`，官方 ZIP release（SHA-256 `8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48`），解压到
+`%LOCALAPPDATA%\Programs\PowerShell\7` 并加入用户 PATH
 **日志**：`vis-probes/bin/g2_embeddedterm.txt`（Medium IL 下最终 PASS 记录）、
 `g2_embeddedterm_lowil.txt`（DSH 工作区 exe 以 Low IL 运行时的边界记录）
 
 ## 问题（《设计文档/08-终端与Shell》§5.7、§6.4）
 
 - `charm.land/cvt` + `github.com/aymanbagabas/go-pty` 在 `CGO_ENABLED=0` 下能否构建、运行？
-- go-pty 的 Windows ConPTY 能否启动 cmd / Windows PowerShell / Git Bash / MSYS2？
+- go-pty 的 Windows ConPTY 能否启动 cmd / Windows PowerShell 5.1 / PowerShell 7 /
+  Git Bash / MSYS2？
 - 中文输出是否正常；cvt 网格能否取到内容/颜色/光标、alt-screen、滚动缓冲，
   并转成 VIS 的 draw list？
 - shell 子进程是否写用户目录历史文件（C2 单独测子进程）？
 - shell 退出后 PTY/进程句柄是否释放？
-- WSL（第一版不做）与 PowerShell 7（本机未安装）不在本次覆盖。
+- WSL（第一版不做）不在本次覆盖；PowerShell 7 7.7.1 已安装并纳入测试。
 
 ## 判决线（预先写定）
 
@@ -31,8 +34,8 @@
 
 ## 状态：**PASS**
 
-A/B/C/D/F 全部通过；E 记录到 Windows PowerShell 与 bash 的历史文件写入，作为第三方
-子进程行为记录，不作为失败判据。WSL 与 PowerShell 7 本机未安装，未覆盖。
+A/B/C/D/F 全部通过；E 记录到 Windows PowerShell 5.1、PowerShell 7 与 bash 的历史文件写入，
+作为第三方子进程行为记录，不作为失败判据。WSL 未覆盖。
 
 ## 实现
 
@@ -76,6 +79,7 @@ A/B/C/D/F 全部通过；E 记录到 Windows PowerShell 与 bash 的历史文件
 |---|---|---|---|---|---|---|---|
 | cmd.exe | `C:\windows\System32\cmd.exe` | ✅ | ✅ | ✅ | ✅ | ✅ | windows-pty |
 | Windows PowerShell 5.1 | `C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe` | ✅ | ✅ | ✅ | ✅ | ✅ | windows-pty |
+| PowerShell 7 | `%LOCALAPPDATA%\Programs\PowerShell\7\pwsh.exe` | ✅ | ✅ | ✅ | ✅ | ✅ | windows-pty |
 | Git Bash | `C:\Program Files\Git\bin\bash.exe` | ✅ | ✅ | ✅ | ✅ | ✅ | windows-pty |
 | MSYS2 Bash | `C:\msys64\usr\bin\bash.exe` | ✅ | ✅ | ✅ | ✅ | ✅ | windows-pty |
 
@@ -83,13 +87,16 @@ A/B/C/D/F 全部通过；E 记录到 Windows PowerShell 与 bash 的历史文件
 - MSYS2 Bash 参数 `--login -i`，env `CHERE_INVOKING=1`、`MSYS2_PATH_TYPE=inherit`、
   `TERM=xterm-256color`；
 - 两个 bash 的 CWD 都以 `/c/Users/.../ViriditasIntegratedStudium` 形式正确输出；
-- 连续 3 次运行结果一致；最终 PASS 日志在 `g2_embeddedterm.txt`。
+- PowerShell 7 7.7.1 使用同一 PSReadLine 历史文件；
+- 重复运行 8 次均 PASS；最终 PASS 日志在 `g2_embeddedterm.txt`。初版在 resize 紧跟 exit
+  时 MSYS2 偶发 exit 超时；把 Resize 提前到发命令之前后 8/8 通过。
 
 ### C2 历史文件
 
 ```
 cmd.exe: 无已知历史文件
 Windows PowerShell 5.1: C:\Users\vqwjq\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt（测试前后变化）
+PowerShell 7: C:\Users\vqwjq\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt（测试前后变化）
 Git Bash: C:\Users\vqwjq\.bash_history（测试前后变化）
 MSYS2 Bash: C:\Users\vqwjq\.bash_history（测试前后变化）
 ```
@@ -118,17 +125,17 @@ MSYS2 Bash: C:\Users\vqwjq\.bash_history（测试前后变化）
 
 1. **CGO_ENABLED=0 下可用**：cvt v1.1.0 + go-pty v0.2.3 构建、运行、无 cgo；
    go-pty 在 Windows 上返回 ConPTY（`windows-pty`）。
-2. **四种 shell 都通过**：cmd、Windows PowerShell 5.1、Git Bash、MSYS2 Bash 能经
-   ConPTY 启动、输出 marker/中文、保持项目 CWD、Resize、干净退出。
+2. **五种 shell 都通过**：cmd、Windows PowerShell 5.1、PowerShell 7、Git Bash、MSYS2
+   Bash 能经 ConPTY 启动、输出 marker/中文、保持项目 CWD、Resize、干净退出。
 3. **cvt 网格 API 够用**：cell/颜色/光标/alt-screen/滚动缓冲/中文/draw list 均可取。
 4. **C2 子进程写入确认存在**：PowerShell、Git Bash、MSYS2 会写历史文件；按第三方
    进程处理，不能算 VIS 自身写入。
-5. **WSL / PowerShell 7 / Ctrl+C / truecolor / IME 输入未覆盖**，留待后续。
+5. **WSL / Ctrl+C / truecolor / IME 输入未覆盖**，留待后续。
 
 ## 边界与未验证
 
 - 只测本机：Windows 10.0.26300 / 26H2、AMD Radeon、Go 1.27.5。
-- 未安装 PowerShell 7、无 WSL2 发行版；WSL 按设计第一版不做。
+- 无 WSL2 发行版；WSL 按设计第一版不做。
 - 未测 Ctrl+C/SIGINT、shell 真实 ANSI truecolor、窗口布局/resize 后的重排、
   输入法/粘贴、长时间会话、大量滚动缓冲。
 - C2 只检查已知历史文件（存在性/大小/mtime），不是全量文件系统 trap；未做环境变量

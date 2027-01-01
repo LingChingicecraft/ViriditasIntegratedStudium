@@ -55,6 +55,8 @@ func detectShells() ([]shellProfile, error) {
 		pwshPath = firstExisting(
 			filepath.Join(os.Getenv("ProgramFiles"), "PowerShell", "7", "pwsh.exe"),
 			filepath.Join(os.Getenv("ProgramW6432"), "PowerShell", "7", "pwsh.exe"),
+			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "PowerShell", "7", "pwsh.exe"),
+			filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "pwsh.exe"),
 		)
 	}
 	if pwshPath != "" {
