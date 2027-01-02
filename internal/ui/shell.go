@@ -256,7 +256,6 @@
 package ui
 
 import (
-	"fmt"
 	"runtime"
 
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render"
@@ -296,19 +295,15 @@ const (
 	hitPaletteItemBase
 )
 
-// paletteLabels 是壳级命令面板的命令列表。
+// paletteLabels 返回壳级命令面板的命令列表。
 //
 // 搜索/键盘导航下一组接入；这一版只保证“列表可见、可点击、能执行”。
-// 标签用短句，避免面板窄时截断。
+// 标签文案在 strings.go 的 paletteStrings；这里只返回切片副本，避免调用方
+// 修改包级文案表。
 func paletteLabels() []string {
-	return []string{
-		"切换文件树",
-		"切换打开的标签",
-		"切换底部面板",
-		"构建输出",
-		"问题",
-		"CLI / 终端",
-	}
+	out := make([]string, len(paletteStrings))
+	copy(out, paletteStrings)
+	return out
 }
 
 // rectf 是左上原点的像素矩形。
@@ -360,7 +355,7 @@ func NewShell() *Shell {
 		TabsOpen:    false,
 		BottomOpen:  false,
 		BottomTab:   TabBuild,
-		ProjectName: "未打开项目",
+		ProjectName: strNoOpenProject,
 		Branch:      "main",
 		Hover:       hitNone,
 	}
@@ -675,36 +670,36 @@ func (s *Shell) Draw(rd *render.Renderer, tx text.System, w, h int32) {
 	rd.FillRect(0, l.topBar.y+l.topBar.h-1, float32(w), 1, ColorLine)
 	brand := StyleUIBold
 	brand.Color = ColorAccent
-	s.text(tx, 12, l.topBar, "VIS", brand, false)
+	s.text(tx, 12, l.topBar, strBrand, brand, false)
 	s.text(tx, 64, l.topBar, "["+s.ProjectName+"]", StyleUIMuted, false)
 	s.text(tx, 224, l.topBar, "["+s.Branch+"]", StyleUIMuted, false)
-	s.button(rd, tx, l.treeTop, "☰", hitTreeToggle, s.TreeOpen, StyleUI)
-	s.button(rd, tx, l.tabsTop, fmt.Sprintf("[标签 %d]", len(s.Tabs)), hitTabsToggle, s.TabsOpen, StyleUI)
-	s.button(rd, tx, l.commandTop, "Ctrl+Shift+P 命令", hitCommand, s.PaletteOpen, StyleUI)
-	s.button(rd, tx, l.terminalTop, "[终端 ▾]", hitTerminal, s.BottomOpen && s.BottomTab == TabCLI, StyleUI)
+	s.button(rd, tx, l.treeTop, strTreeToggle, hitTreeToggle, s.TreeOpen, StyleUI)
+	s.button(rd, tx, l.tabsTop, tabsCountLabel(len(s.Tabs)), hitTabsToggle, s.TabsOpen, StyleUI)
+	s.button(rd, tx, l.commandTop, strCommandBtn, hitCommand, s.PaletteOpen, StyleUI)
+	s.button(rd, tx, l.terminalTop, strTerminal, hitTerminal, s.BottomOpen && s.BottomTab == TabCLI, StyleUI)
 
 	// 编辑器空态。
 	rd.FillRect(l.editor.x, l.editor.y, l.editor.w, l.editor.h, ColorBG)
 	if s.ProjectOpened {
-		s.centerText(tx, l.editor, "未打开文件", StyleUIMuted)
+		s.centerText(tx, l.editor, strNoOpenFile, StyleUIMuted)
 	} else {
-		s.centerText(tx, l.editor, "未打开项目", StyleUIMuted)
+		s.centerText(tx, l.editor, strNoOpenProject, StyleUIMuted)
 	}
 
 	// 文件树抽屉。
 	if s.TreeOpen {
-		s.sidePanel(rd, tx, l.tree, "文件树", l.treeClose, hitTreeClose)
+		s.sidePanel(rd, tx, l.tree, strTreeTitle, l.treeClose, hitTreeClose)
 		if s.ProjectOpened {
-			s.centerText(tx, l.tree, "文件树模型尚未接入", StyleUIMuted)
+			s.centerText(tx, l.tree, strTreePlaceholder, StyleUIMuted)
 		} else {
-			s.centerText(tx, l.tree, "尚未打开项目", StyleUIMuted)
+			s.centerText(tx, l.tree, strNoProject, StyleUIMuted)
 		}
 	}
 	// 打开的标签抽屉（左内，贴近编辑器）。
 	if s.TabsOpen {
-		s.sidePanel(rd, tx, l.tabs, "打开的标签", l.tabsClose, hitTabsClose)
+		s.sidePanel(rd, tx, l.tabs, strTabsTitle, l.tabsClose, hitTabsClose)
 		if len(s.Tabs) == 0 {
-			s.centerText(tx, l.tabs, "尚未打开文件", StyleUIMuted)
+			s.centerText(tx, l.tabs, strNoFile, StyleUIMuted)
 		}
 	}
 
@@ -712,29 +707,26 @@ func (s *Shell) Draw(rd *render.Renderer, tx text.System, w, h int32) {
 	if s.BottomOpen {
 		rd.FillRect(l.bottom.x, l.bottom.y, l.bottom.w, l.bottom.h, ColorBottom)
 		rd.FillRect(l.bottom.x, l.bottom.y, l.bottom.w, 1, ColorBorder)
-		s.button(rd, tx, l.bottomBuild, "构建输出", hitBottomBuild, s.BottomTab == TabBuild, StyleUI)
-		s.button(rd, tx, l.bottomProblems, "问题", hitBottomProblems, s.BottomTab == TabProblems, StyleUI)
-		s.button(rd, tx, l.bottomCLI, "CLI", hitBottomCLI, s.BottomTab == TabCLI, StyleUI)
+		s.button(rd, tx, l.bottomBuild, strBuildOutput, hitBottomBuild, s.BottomTab == TabBuild, StyleUI)
+		s.button(rd, tx, l.bottomProblems, strProblems, hitBottomProblems, s.BottomTab == TabProblems, StyleUI)
+		s.button(rd, tx, l.bottomCLI, strCLI, hitBottomCLI, s.BottomTab == TabCLI, StyleUI)
 		switch s.BottomTab {
 		case TabBuild:
-			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, "暂无构建输出", StyleUIMuted)
+			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, strNoBuildOutput, StyleUIMuted)
 		case TabProblems:
-			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, "暂无问题", StyleUIMuted)
+			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, strNoProblems, StyleUIMuted)
 		case TabCLI:
-			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, "终端界面尚未接入", StyleUIMuted)
+			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, strTerminalPlaceholder, StyleUIMuted)
 		}
 	}
 
 	// 状态栏。
 	rd.FillRect(l.status.x, l.status.y, l.status.w, l.status.h, ColorStatus)
 	rd.FillRect(l.status.x, l.status.y, l.status.w, 1, ColorLine)
-	status := "无项目"
-	if s.ProjectOpened {
-		status = "项目: " + s.ProjectName
-	}
+	status := projectStatus(s.ProjectOpened, s.ProjectName)
 	s.text(tx, 12, l.status, status+"  ·  "+runtime.Version(), StyleUIMuted, false)
-	s.button(rd, tx, l.statusBuild, "构建", hitStatusBuild, s.BottomOpen && s.BottomTab == TabBuild, StyleUIMuted)
-	s.button(rd, tx, l.statusProblems, "问题", hitStatusProblems, s.BottomOpen && s.BottomTab == TabProblems, StyleUIMuted)
+	s.button(rd, tx, l.statusBuild, strStatusBuild, hitStatusBuild, s.BottomOpen && s.BottomTab == TabBuild, StyleUIMuted)
+	s.button(rd, tx, l.statusProblems, strProblems, hitStatusProblems, s.BottomOpen && s.BottomTab == TabProblems, StyleUIMuted)
 
 	// 命令面板浮层。
 	if s.PaletteOpen {
@@ -766,7 +758,7 @@ func (s *Shell) sidePanel(rd *render.Renderer, tx text.System, r rectf, title st
 	rd.FillRect(r.x+r.w-1, r.y, 1, r.h, ColorBorder)
 	rd.FillRect(r.x, r.y+43, r.w, 1, ColorLine)
 	s.text(tx, r.x+12, rectf{r.x, r.y, r.w, 44}, title, StyleUIBold, false)
-	s.button(rd, tx, closeR, "×", closeID, false, StyleUI)
+	s.button(rd, tx, closeR, strClose, closeID, false, StyleUI)
 }
 
 // drawPalette 画壳级命令面板。
@@ -775,8 +767,8 @@ func (s *Shell) drawPalette(rd *render.Renderer, tx text.System, l shellLayout) 
 	// 1px 边框 + 内面板。
 	rd.FillRect(l.palette.x, l.palette.y, l.palette.w, l.palette.h, ColorBorder)
 	rd.FillRect(l.palette.x+1, l.palette.y+1, l.palette.w-2, l.palette.h-2, ColorPanelHi)
-	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 12, l.palette.w, 34}, "命令", StyleUIBold, false)
-	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 48, l.palette.w, 30}, "Esc 关闭 · 搜索输入下一组接入", StyleUIMuted, false)
+	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 12, l.palette.w, 34}, strPaletteTitle, StyleUIBold, false)
+	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 48, l.palette.w, 30}, strPaletteHint, StyleUIMuted, false)
 	for i, label := range paletteLabels() {
 		r := l.paletteItems[i]
 		if s.Hover == hitPaletteItemBase+hitID(i) {

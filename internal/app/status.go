@@ -19,16 +19,24 @@ import (
 	"math"
 )
 
+// appName 是应用全名，用于 Windows 原生标题栏。
+//
+// 为什么用全名而不是短名 VIS：2027-01-02 用户决定——第一行最左边仍显示
+// "VIS"，完整名称放到原生标题栏，配合窗口分辨率/帧号一起作为可观测状态。
+// 这个常量只服务原生标题；UI 里的品牌短名在 internal/ui/strings.go。
+const appName = "ViriditasIntegratedStudium"
+
 // statusTitle 生成窗口标题。
 //
-// 格式：VIS · 960×600 px · 帧 1
+// 格式：ViriditasIntegratedStudium · 960×600 px · 帧 1
+//   - 全名来自 appName（用户 2027-01-02 指定放原生标题栏）；
 //   - 尺寸用像素（不是逻辑坐标），DPI 缩放下两者不同（A6 坐标链）；
 //   - 帧号只在真正重绘时递增（loop 里维护），空闲等待事件时不变。
 //
 // 选择把帧号放在标题而不是日志里：正常运行时 VIS 不写任何文件，
 // 也不应该为了调试向 stdout 刷屏；标题是用户可见、外部可读的状态位。
 func statusTitle(w, h int32, frames int) string {
-	return fmt.Sprintf("VIS · %d×%d px · 帧 %d", w, h, frames)
+	return fmt.Sprintf("%s · %d×%d px · 帧 %d", appName, w, h, frames)
 }
 
 // clearColor 根据窗口像素尺寸返回清屏色（RGBA，0~1）。

@@ -116,7 +116,7 @@ func Run(opts Options) error {
 	// 4. 建窗口（OPENGL + 可缩放）。
 	//    RESIZABLE 是必须的：A2/A3 的拖拽与尺寸语义都依赖可缩放窗口。
 	opts.Logger.Info("window.create", map[string]any{"title": "VIS", "width": 960, "height": 600})
-	win, err := sdl.CreateWindow("VIS", 960, 600, sdl.WINDOW_OPENGL|sdl.WINDOW_RESIZABLE)
+	win, err := sdl.CreateWindow(statusTitle(960, 600, 0), 960, 600, sdl.WINDOW_OPENGL|sdl.WINDOW_RESIZABLE)
 	if err != nil {
 		return fmt.Errorf("CreateWindow: %w", err)
 	}

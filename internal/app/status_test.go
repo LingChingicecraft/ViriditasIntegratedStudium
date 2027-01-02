@@ -3,6 +3,37 @@
 // 为什么单独测纯函数：窗口/GL 的行为要人工看，但“标题格式”和“尺寸→颜色”
 // 是确定性的算术，能在 CI 里快速钉死。这样以后改格式或换颜色算法时，
 // 不会悄悄破坏“帧号只在重绘时递增”的观测约定（标题里必须带帧号）。
+//
+// 2027-01-02：原生标题栏改为“应用全名 + 尺寸 + 帧号”；第一行 UI 仍显示 VIS。
+// TestStatusTitle 增加了全名断言；分辨率/帧号断言保留。
+//
+// 测试用例意图：
+//
+// TestStatusTitle
+//   - 标题必须含 appName（ViriditasIntegratedStudium）；
+//   - 必须含像素尺寸 960×600；
+//   - 必须含“帧 N”；
+//   - 帧号不同 / 尺寸不同 → 标题不同（外部可据此判断重绘/尺寸变化）。
+//
+// TestClearColorDeterministic
+//   - 同尺寸颜色稳定、不同尺寸颜色不同、alpha=1。
+//
+// TestClearColorRange
+//   - 多种尺寸下分量在 [0,1]，且保持深色（max ≤ 0.6）。
+//
+// TestClearColorHueDistinct
+//   - 相邻尺寸不撞色；只改宽/只改高都会变色。
+//
+// 不测：
+//   - SDL 标题栏的字体/外观（系统绘制，无法单元测试）；
+//   - 真实窗口标题（由 smoke + Get-Process MainWindowTitle 验证）。
+//
+// 维护检查表：
+//   - 改标题格式 → 更新 TestStatusTitle 的断言；
+//   - 改 appName → 测试自动跟随（引用常量）；
+//   - 改清屏色算法 → 更新 TestClearColor*。
+//
+// 运行：go test ./internal/app
 package app
 
 import (
@@ -13,6 +44,10 @@ import (
 // TestStatusTitle 验证标题包含尺寸与帧号，并且帧号变化会反映到字符串上。
 func TestStatusTitle(t *testing.T) {
 	title := statusTitle(960, 600, 1)
+	// 2027-01-02：原生标题栏使用应用全名（第一行 UI 仍显示 VIS）。
+	if !strings.Contains(title, appName) {
+		t.Fatalf("标题缺少应用全名: %q", title)
+	}
 	// 标题必须同时带像素尺寸和帧号，缺任何一个都会让外部观测失去依据：
 	// 尺寸告诉你这一帧画的是多大，帧号告诉你这是第几次真正绘制。
 	if !strings.Contains(title, "960×600") {
