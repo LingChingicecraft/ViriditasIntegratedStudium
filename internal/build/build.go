@@ -282,6 +282,9 @@ type Result struct {
 	Artifact string
 	// L3 是构建后对产物 PE 导入表的检查结果（P1 裁定只做 L3）。
 	L3 L3Report
+	// Supplements 是“有证据的报错补充”；与 Diagnostics/Output 分离，
+	// 不改动原始输出、退出码或诊断。
+	Supplements []Supplement
 	// Err 是启动/执行层错误（不是编译错误）；编译错误体现在 ExitCode/Diagnostics。
 	Err error
 }
@@ -448,6 +451,8 @@ func Build(ctx context.Context, spec Spec) *Result {
 	if res.ExitCode == 0 {
 		res.L3 = CheckArtifactL3(res.Artifact, tc)
 	}
+	// 7. 报错补充：在诊断之后生成；不改写原始输出/退出码。
+	res.Supplements = BuildSupplements(res)
 	return res
 }
 
@@ -503,6 +508,7 @@ func buildCMake(ctx context.Context, proj *project.Project, tc *toolchain.Toolch
 	if res.ExitCode == 0 {
 		res.L3 = CheckArtifactL3(res.Artifact, tc)
 	}
+	res.Supplements = BuildSupplements(res)
 	return res
 }
 
@@ -904,6 +910,16 @@ func FormatSummary(r *Result) string {
 			break
 		}
 		fmt.Fprintf(&b, "  %s:%d:%d  %s\n", d.File, d.Line, d.Column, d.Message)
+	}
+	// 补充与诊断/原始输出分开：先列诊断，再列“为什么/先查什么”的补充。
+	if len(r.Supplements) > 0 {
+		fmt.Fprintf(&b, "补充: %d 条\n", len(r.Supplements))
+		for _, s := range r.Supplements {
+			fmt.Fprintf(&b, "  [%s] %s\n", s.Code, s.Text)
+			if s.Evidence != "" {
+				fmt.Fprintf(&b, "    证据: %s\n", s.Evidence)
+			}
+		}
 	}
 	return b.String()
 }

@@ -127,6 +127,10 @@ type Intent struct {
 	// Exclude 预留给“按项目环境块排除目录/可执行文件”的后续实现。
 	// P1 先读入以便项目模型不丢字段，但构建器暂不据此过滤 PATH。
 	Exclude []string `toml:"exclude"`
+	// AllowSupplements 是报错补充的 allowlist（P1，2027-01-02 新增）：
+	// 例如 ["LNK2019"] 表示该错误码不显示报错补充。只影响显示，不改原始
+	// 输出/退出码；默认空（不抑制任何补充）。源码注释形式的例外仍待后续。
+	AllowSupplements []string `toml:"allow_supplements"`
 }
 
 // Project 是一次项目识别结果。

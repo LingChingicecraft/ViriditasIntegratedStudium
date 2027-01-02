@@ -237,12 +237,15 @@ func TestNoProject(t *testing.T) {
 func TestIntentExclude(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), "module demo\n")
-	writeFile(t, filepath.Join(root, "toolchains.toml"), "toolchain = \"go\"\nexclude = [\"msvc\", \"ucrt64\"]\n")
+	writeFile(t, filepath.Join(root, "toolchains.toml"), "toolchain = \"go\"\nexclude = [\"msvc\", \"ucrt64\"]\nallow_supplements = [\"LNK2019\"]\n")
 	p, err := Detect(root)
 	if err != nil {
 		t.Fatalf("Detect: %v", err)
 	}
 	if len(p.Intent.Exclude) != 2 || p.Intent.Exclude[0] != "msvc" {
 		t.Fatalf("exclude 读取错误: %v", p.Intent.Exclude)
+	}
+	if len(p.Intent.AllowSupplements) != 1 || p.Intent.AllowSupplements[0] != "LNK2019" {
+		t.Fatalf("allow_supplements 读取错误: %v", p.Intent.AllowSupplements)
 	}
 }
