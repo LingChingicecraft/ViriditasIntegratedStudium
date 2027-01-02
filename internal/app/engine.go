@@ -12,6 +12,22 @@
 //
 // 快照（render.Snapshot）解决的是“非拖拽暴露”：窗口被遮挡后重新露出时，
 // 事件观察者来不及走完整主循环，就把上一帧 1:1 画回去（清信箱黑 + 锚左上）。
+//
+// P1 壳层接线（2027-01-02）：
+//   - frame 在清屏之后、快照之前调用 shell.Draw，快照因此包含 UI；
+//   - noteEvent 把普通事件流传给 shell（键/鼠标），状态变化就置 dirty；
+//   - watchEvent 不处理输入，避免与主循环重复触发快捷键；
+//   - rd/tx/shell 任一为 nil 时退回旧的纯色清屏骨架（探针/降级）。
+//
+// 输入处理边界：
+//   - 模态拖拽期间主循环被扣留，watchEvent 只补帧，不处理点击/快捷键；
+//   - 非拖拽暴露时 watchEvent 只重放快照；输入仍由主循环 noteEvent 处理；
+//   - 同一事件不会在两个入口都改 Shell 状态，避免双触发。
+//
+// 壳层与拖拽的快照关系：
+//   - 拖拽期间 watchEvent 补帧走 frame，frame 仍会画 Shell，所以拖拽时 UI 不闪；
+//   - 非拖拽暴露时 redrawLastFrame 只重放快照（含 UI），不重新布局；
+//   - 如果 Shell 状态变化但窗口被遮挡，dirty 会等主循环恢复后统一重画。
 package app
 
 import (
@@ -21,6 +37,8 @@ import (
 
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render"
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render/gl"
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/text"
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/ui"
 	"github.com/Zyko0/go-sdl3/sdl"
 )
 
@@ -62,6 +80,12 @@ type engine struct {
 	snap *render.Snapshot
 	pace framePacer
 
+	// rd/tx/shell 是 P1 壳层的渲染上下文。
+	// nil 时 frame 退回“纯色清屏”的旧骨架（便于探针/测试单独跑 engine）。
+	rd    *render.Renderer
+	tx    text.System
+	shell *ui.Shell
+
 	// frames 是“真正画出来的完整帧数”，只用于标题里的帧号。
 	// 非拖拽的重画（快照回放）不算完整帧，不递增它。
 	frames int
@@ -90,8 +114,12 @@ type engine struct {
 }
 
 // newEngine 创建运行时核心。快照此时还没有 GL 对象（首次 Capture 才建）。
-func newEngine(win *sdl.Window) *engine {
-	return &engine{win: win, snap: render.NewSnapshot()}
+//
+// rd/tx/shell 由 app.Run 在 GL context 建好后创建；传 nil 表示只跑旧的
+// 纯色清屏路径（探针/降级）。shell 内容不属于快照 GL 资源，生命周期由
+// app 的 defer 管，engine.close 只删快照。
+func newEngine(win *sdl.Window, rd *render.Renderer, tx text.System, shell *ui.Shell) *engine {
+	return &engine{win: win, snap: render.NewSnapshot(), rd: rd, tx: tx, shell: shell}
 }
 
 // close 释放快照持有的 GL 对象。必须在 GL context 销毁之前调用。
@@ -127,6 +155,13 @@ func (e *engine) frame() error {
 	c := e.currentColor(w, h)
 	gl.ClearColor(c[0], c[1], c[2], c[3])
 	gl.Clear(gl.ColorBufferBit)
+
+	// 壳层画在清屏之后、快照之前：快照要包含整个可见画面。
+	// Shell.Draw 自己负责 Begin（视口/混合/投影）、text.Commit 与 renderer.Flush。
+	// 三个指针任一为 nil 时保留旧的纯色骨架（探针/降级）。
+	if e.shell != nil && e.rd != nil && e.tx != nil {
+		e.shell.Draw(e.rd, e.tx, w, h)
+	}
 
 	// 快照必须在 Swap 之前：Swap 后默认帧缓冲的内容是未定义的。
 	if err := e.snap.Capture(w, h); err != nil {
@@ -270,6 +305,14 @@ func (e *engine) watchEvent(ev *sdl.Event) bool {
 // 与 watchEvent 的分工：观察者负责“拖拽期间/非拖拽暴露”的即时补画面；
 // 主循环负责普通事件流（空闲时阻塞等待，脏了才画）。
 func (e *engine) noteEvent(ev *sdl.Event) {
+	// 壳层只处理普通事件流（键/鼠标）；拖拽期间的模态事件泵由 SDL 扣留，
+	// 主循环收不到，但这正是“拖拽时只补帧”的既有约束。
+	// HandleEvent 返回 true 表示状态（抽屉/焦点/命令面板）变化，需要重绘。
+	if e.shell != nil {
+		if w, h, err := e.win.SizeInPixels(); err == nil && e.shell.HandleEvent(ev, w, h) {
+			e.dirty.Store(true)
+		}
+	}
 	switch ev.Type {
 	case sdl.EVENT_QUIT, sdl.EVENT_WINDOW_CLOSE_REQUESTED:
 		e.quit.Store(true)

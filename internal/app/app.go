@@ -26,6 +26,15 @@
 // 动态拖拽（A2b）：模态拖拽期间事件泵被扣留，主循环走不到绘制段；
 // 所以这里装一个 SDL_AddEventWatch，让事件观察者在拖拽期间补跑完整帧，
 // 并用 platform_win 的消息钩子捕获 WM_ENTERSIZEMOVE/EXITSIZEMOVE。
+//
+// P1 壳层（2027-01-02）：
+//   - GL 绑定后创建 render.Renderer（批渲染器）、goglyph 文本系统、UI 字体、
+//     ui.Shell；engine 持有三者并在每帧画壳；
+//   - 任何一步失败都走启动失败；字体缺失不会假装能画；
+//   - 壳层不写设置文件，布局状态只在内存（C2）。
+//
+// 依赖方向：app → render → text；app → text/goglyph → text；
+// app → ui → render/text。render/text 不反向依赖 app/ui。
 package app
 
 import (
@@ -35,7 +44,10 @@ import (
 	"runtime"
 
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/logging"
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render"
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render/gl"
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/text/goglyph"
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/ui"
 	platformwin "github.com/LingChingicecraft/ViriditasIntegratedStudium/platform_win"
 	"github.com/Zyko0/go-sdl3/sdl"
 )
@@ -145,13 +157,33 @@ func Run(opts Options) error {
 	//    忽略错误：个别平台不支持该设置，不应因此阻止启动。
 	_ = sdl.GL_SetSwapInterval(0)
 
-	// 9. 创建运行时核心（快照 + 帧节拍 + 状态位）。
-	//    必须在 GL context 建好之后：快照的首次 Capture 需要 GL。
-	eng := newEngine(win)
+	// 9. P1 壳层：批渲染器 → 文本系统 → 字体 → Shell。
+	//    顺序不能反：文本图集需要 render 作为 Backend；字体要注册进文本系统；
+	//    Shell 只是纯状态/命中逻辑，最后创建。任何一步失败都按启动失败处理。
+	rd, err := render.NewRenderer()
+	if err != nil {
+		return fmt.Errorf("初始化批渲染器: %w", err)
+	}
+	defer rd.Close()
+	tx, err := goglyph.New(rd)
+	if err != nil {
+		return fmt.Errorf("初始化文本系统: %w", err)
+	}
+	defer tx.Free()
+	if _, err := loadUIFonts(tx); err != nil {
+		return fmt.Errorf("加载 UI 字体: %w", err)
+	}
+	shell := ui.NewShell()
+
+	// 10. 创建运行时核心（快照 + 帧节拍 + 状态位）。
+	//     必须在 GL context 建好之后：快照的首次 Capture 需要 GL。
+	//     defer 顺序：eng.close → tx.Free → rd.Close（文本图集纹理由 tx
+	//     释放，批渲染器最后释放 GL 对象）。
+	eng := newEngine(win, rd, tx, shell)
 	// 快照持有 GL 对象，必须在 context 销毁之前释放。
 	defer eng.close()
 
-	// 10. 装事件观察者：拖拽期间由它补帧、非拖拽暴露时回放快照。
+	// 11. 装事件观察者：拖拽期间由它补帧、非拖拽暴露时回放快照。
 	//     EventFilter 是一个函数指针，必须保持存活到 RemoveEventWatch；
 	//     这里用局部变量持有，defer 顺序保证先移除再退出。
 	filter := sdl.NewEventFilter(eng.watchEvent)
@@ -160,7 +192,7 @@ func Run(opts Options) error {
 	}
 	defer sdl.RemoveEventWatch(filter)
 
-	// 11. 装 Windows 消息钩子：捕获模态拖拽的开始/结束。
+	// 12. 装 Windows 消息钩子：捕获模态拖拽的开始/结束。
 	//     非 Windows 平台返回 ErrUnsupported；动态拖拽只是 Windows 特性，
 	//     其余平台降级为普通事件流（不阻塞启动）。
 	hook, err := platformwin.NewMessageHook(dll, eng.onSizeMove)
@@ -169,7 +201,7 @@ func Run(opts Options) error {
 		defer hook.Close()
 	}
 
-	// 12. 进入呼吸循环。loop.enter 在调用之前写，loop.exit 在返回后写；
+	// 13. 进入呼吸循环。loop.enter 在调用之前写，loop.exit 在返回后写；
 	//     若在循环里原生崩溃，最后一条日志就是 loop.enter。
 	opts.Logger.Info("loop.enter", map[string]any{"smoke_secs": opts.SmokeSecs})
 	loopErr := eng.loop(opts.SmokeSecs)
