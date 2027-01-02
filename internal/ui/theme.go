@@ -56,10 +56,11 @@ var (
 //
 // UI 主字体用 Sans（Windows 上 go-glyph 解析为 Segoe UI）；终端/等宽用
 // Consolas（本机已确认可用；Cascadia Mono 也装了，后续可按设置换）。
-// 字号先按像素使用；字号 13/12 是壳层初值，后续可统一调。
+// 2027-01-02 用户反馈：原 13px 太小，全部拉到 24px（壳层字体下限）。
+// 字号 24 是当前壳层的统一值；顶栏/状态栏/抽屉头部的高度也已随之加大。
 var (
-	StyleUI      = text.Style{FontName: "Sans 13", Color: ColorText}
-	StyleUIBold  = text.Style{FontName: "Sans 13", Color: ColorText, Bold: true}
-	StyleUIMuted = text.Style{FontName: "Sans 12", Color: ColorMuted}
-	StyleUIMono  = text.Style{FontName: "Consolas 13", Color: ColorText}
+	StyleUI      = text.Style{FontName: "Sans 24", Color: ColorText}
+	StyleUIBold  = text.Style{FontName: "Sans 24", Color: ColorText, Bold: true}
+	StyleUIMuted = text.Style{FontName: "Sans 24", Color: ColorMuted}
+	StyleUIMono  = text.Style{FontName: "Consolas 24", Color: ColorText}
 )

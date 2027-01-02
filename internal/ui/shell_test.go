@@ -28,12 +28,12 @@
 //   - 这是 2027-01-02 用户确认的默认状态；改默认值会在这里报警。
 //
 // TestLayoutEditorMinimum
-//   - 960×600、两左抽屉都开：tree=220、tabs=180、编辑器=560。
-//   - 合计 400；编辑器 x=400。
+//   - 960×600、两左抽屉都开：tree=320、tabs=240、编辑器=400。
+//   - 合计 560；编辑器 x=560。
 //   - 保证“合计宽度让编辑器 ≥320”不被后续改坏。
 //
 // TestLayoutNarrowClampsButDoesNotClose
-//   - 600×600、两抽屉都开：maxLeft=280，按比例压成 154/126。
+//   - 600×600、两抽屉都开：maxLeft=280，按比例压成 160/120。
 //   - 两抽屉仍 >0（不自动关闭），编辑器仍 ≥320。
 //   - 这是“最小限制用户”= 不替用户收起抽屉的直接测试。
 //
@@ -130,11 +130,11 @@ func TestLayoutEditorMinimum(t *testing.T) {
 	if l.editor.w < 320 {
 		t.Fatalf("960 宽下编辑器不应小于 320，得到 %.0f", l.editor.w)
 	}
-	if l.tree.w != 220 || l.tabs.w != 180 {
-		t.Fatalf("默认左抽屉宽度应为 220/180，得到 %.0f/%.0f", l.tree.w, l.tabs.w)
+	if l.tree.w != 320 || l.tabs.w != 240 {
+		t.Fatalf("默认左抽屉宽度应为 320/240，得到 %.0f/%.0f", l.tree.w, l.tabs.w)
 	}
-	// 左区总宽 = 400；编辑器 = 560。
-	if l.editor.x != 400 || l.editor.w != 560 {
+	// 左区总宽 = 560；编辑器 = 400。
+	if l.editor.x != 560 || l.editor.w != 400 {
 		t.Fatalf("编辑器几何错误: x=%.0f w=%.0f", l.editor.x, l.editor.w)
 	}
 }

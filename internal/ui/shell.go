@@ -57,10 +57,10 @@
 //
 // 3. 几何契约（像素）
 //
-//	顶栏高 36；状态栏高 24。
-//	左抽屉默认：文件树 220、打开的标签 180；每个抽屉最小 120（可行时）。
+//	顶栏高 56；状态栏高 40（字体 24px 后整体加高）。
+//	左抽屉默认：文件树 320、打开的标签 240；每个抽屉最小 160（可行时）。
 //	两抽屉合计 width ≤ 窗口宽 - 320（编辑器最小宽 320）。
-//	底部面板默认高 180，最小 120；并给编辑区留至少 160 高。
+//	底部面板默认高 220，最小 160；并给编辑区留至少 160 高。
 //	底部面板横跨整个窗口宽度（在左抽屉和编辑器下方）。
 //	窄窗口：不自动关闭抽屉；只按比例压缩两个左抽屉的宽度。
 //	如果窗口窄到连 maxLeft 都 <= 0，两个抽屉都会变成 0（无法同时满足；
@@ -72,7 +72,7 @@
 // 4. 顶栏坐标（当前固定布局）
 //
 //	brand x=16；project x=72；branch x=184。
-//	file-tree toggle x=250，w=36；tabs toggle x=292，w=92；
+//	file-tree toggle x=330，w=48；tabs toggle x=388，w=118；
 //	command x=392，w=186；terminal 右对齐 w=88、右距 16。
 //	这些坐标在 960/800 宽下不重叠；更窄时顶栏不换行（P1 限制）。
 //	占位：project 默认 “未打开项目”，branch 固定 “main”（Git 接入前占位）。
@@ -81,7 +81,7 @@
 //
 //	左外 = 文件树；左内 = 打开的标签（贴近编辑器）。
 //	文件树关闭时，标签自然贴到最左；标签关闭时文件树不动。
-//	抽屉头：标题左对齐 + 右上 ×；标题区高 32；正文为空态或列表。
+//	抽屉头：标题左对齐 + 右上 ×；标题区高 44；正文为空态或列表。
 //	文件树空态：未打开项目时“尚未打开项目”；项目打开时“文件树模型尚未接入”。
 //	标签空态：无打开的标签时“尚未打开文件”。
 //	顶栏 [标签 N] 的 N = len(Tabs)；当前壳阶段没有 editor，所以是 0。
@@ -385,19 +385,19 @@ type shellLayout struct {
 
 // layout 按窗口像素尺寸与 Shell 状态计算矩形。
 //
-// 高度：顶栏 36、状态栏 24、底部面板默认 180（最小 120，并给编辑区留至少
-// 160 的垂直空间）。宽度：文件树 220、标签 180、每个最小 120；两抽屉合计
+// 高度：顶栏 56、状态栏 40、底部面板默认 220（最小 160，并给编辑区留至少
+// 160 的垂直空间）。宽度：文件树 320、标签 240、每个最小 160（可行时）；两抽屉合计
 // 不得超过 窗口宽-320（编辑器最小 320）。如果空间不够，按比例压缩两个
 // 抽屉而不是自动关闭它们（遵守“不自动收起”）。
 //
 // 注意：底部面板横跨整个窗口宽度（在左抽屉和编辑器下方），与 07 的图一致。
 func (s *Shell) layout(w, h int32) shellLayout {
 	const (
-		topH    = float32(36)
-		statusH = float32(24)
-		treeW0  = float32(220)
-		tabsW0  = float32(180)
-		bottom0 = float32(180)
+		topH    = float32(56)
+		statusH = float32(40)
+		treeW0  = float32(320)
+		tabsW0  = float32(240)
+		bottom0 = float32(220)
 	)
 	l := shellLayout{w: w, h: h}
 	l.topBar = rectf{0, 0, float32(w), topH}
@@ -411,14 +411,14 @@ func (s *Shell) layout(w, h int32) shellLayout {
 	if s.BottomOpen {
 		bottomH = bottom0
 		maxH := avail - 160 // 编辑器至少留 160 高
-		if maxH < 120 {
-			maxH = 120
+		if maxH < 160 {
+			maxH = 160
 		}
 		if bottomH > maxH {
 			bottomH = maxH
 		}
-		if bottomH < 120 {
-			bottomH = 120
+		if bottomH < 160 {
+			bottomH = 160
 		}
 		if bottomH > avail {
 			bottomH = avail
@@ -454,27 +454,27 @@ func (s *Shell) layout(w, h int32) shellLayout {
 	l.editor = rectf{treeW + tabsW, topH, float32(w) - treeW - tabsW, contentH}
 	l.bottom = rectf{0, topH + contentH, float32(w), bottomH}
 
-	l.treeTop = rectf{250, 6, 36, 24}
-	l.tabsTop = rectf{292, 6, 92, 24}
-	l.commandTop = rectf{392, 6, 186, 24}
-	l.terminalTop = rectf{float32(w) - 104, 6, 88, 24}
+	l.treeTop = rectf{330, 10, 48, 36}
+	l.tabsTop = rectf{388, 10, 118, 36}
+	l.commandTop = rectf{514, 10, 230, 36}
+	l.terminalTop = rectf{float32(w) - 128, 10, 112, 36}
 
 	if s.TreeOpen {
-		l.treeClose = rectf{l.tree.x + l.tree.w - 22, l.tree.y + 6, 16, 16}
+		l.treeClose = rectf{l.tree.x + l.tree.w - 36, l.tree.y + 8, 28, 28}
 	}
 	if s.TabsOpen {
-		l.tabsClose = rectf{l.tabs.x + l.tabs.w - 22, l.tabs.y + 6, 16, 16}
+		l.tabsClose = rectf{l.tabs.x + l.tabs.w - 36, l.tabs.y + 8, 28, 28}
 	}
 	if s.BottomOpen {
-		l.bottomBuild = rectf{12, l.bottom.y + 6, 88, 24}
-		l.bottomProblems = rectf{104, l.bottom.y + 6, 70, 24}
-		l.bottomCLI = rectf{178, l.bottom.y + 6, 70, 24}
+		l.bottomBuild = rectf{12, l.bottom.y + 8, 132, 36}
+		l.bottomProblems = rectf{152, l.bottom.y + 8, 88, 36}
+		l.bottomCLI = rectf{248, l.bottom.y + 8, 72, 36}
 	}
-	l.statusBuild = rectf{float32(w) - 152, l.status.y + 2, 64, 20}
-	l.statusProblems = rectf{float32(w) - 80, l.status.y + 2, 64, 20}
+	l.statusBuild = rectf{float32(w) - 196, l.status.y + 5, 88, 30}
+	l.statusProblems = rectf{float32(w) - 100, l.status.y + 5, 88, 30}
 
-	// 命令面板：520x280，窗口小时收缩；列表 6 行。
-	pw, ph := float32(520), float32(280)
+	// 命令面板：640x420，窗口小时收缩；列表 6 行（字体 24px 后加高）。
+	pw, ph := float32(640), float32(420)
 	if float32(w)-40 < pw {
 		pw = float32(w) - 40
 	}
@@ -490,7 +490,7 @@ func (s *Shell) layout(w, h int32) shellLayout {
 	l.palette = rectf{(float32(w) - pw) / 2, (float32(h) - ph) / 2, pw, ph}
 	for i := range paletteLabels() {
 		l.paletteItems = append(l.paletteItems,
-			rectf{l.palette.x + 12, l.palette.y + 64 + float32(i)*30, l.palette.w - 24, 28})
+			rectf{l.palette.x + 16, l.palette.y + 88 + float32(i)*44, l.palette.w - 32, 40})
 	}
 	return l
 }
@@ -675,9 +675,9 @@ func (s *Shell) Draw(rd *render.Renderer, tx text.System, w, h int32) {
 	rd.FillRect(0, l.topBar.y+l.topBar.h-1, float32(w), 1, ColorLine)
 	brand := StyleUIBold
 	brand.Color = ColorAccent
-	s.text(tx, 16, l.topBar, "VIS", brand, false)
-	s.text(tx, 72, l.topBar, "["+s.ProjectName+"]", StyleUIMuted, false)
-	s.text(tx, 184, l.topBar, "["+s.Branch+"]", StyleUIMuted, false)
+	s.text(tx, 12, l.topBar, "VIS", brand, false)
+	s.text(tx, 64, l.topBar, "["+s.ProjectName+"]", StyleUIMuted, false)
+	s.text(tx, 224, l.topBar, "["+s.Branch+"]", StyleUIMuted, false)
 	s.button(rd, tx, l.treeTop, "☰", hitTreeToggle, s.TreeOpen, StyleUI)
 	s.button(rd, tx, l.tabsTop, fmt.Sprintf("[标签 %d]", len(s.Tabs)), hitTabsToggle, s.TabsOpen, StyleUI)
 	s.button(rd, tx, l.commandTop, "Ctrl+Shift+P 命令", hitCommand, s.PaletteOpen, StyleUI)
@@ -717,11 +717,11 @@ func (s *Shell) Draw(rd *render.Renderer, tx text.System, w, h int32) {
 		s.button(rd, tx, l.bottomCLI, "CLI", hitBottomCLI, s.BottomTab == TabCLI, StyleUI)
 		switch s.BottomTab {
 		case TabBuild:
-			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 36, l.bottom.w, l.bottom.h - 36}, "暂无构建输出", StyleUIMuted)
+			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, "暂无构建输出", StyleUIMuted)
 		case TabProblems:
-			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 36, l.bottom.w, l.bottom.h - 36}, "暂无问题", StyleUIMuted)
+			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, "暂无问题", StyleUIMuted)
 		case TabCLI:
-			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 36, l.bottom.w, l.bottom.h - 36}, "终端界面尚未接入", StyleUIMuted)
+			s.centerText(tx, rectf{l.bottom.x, l.bottom.y + 48, l.bottom.w, l.bottom.h - 48}, "终端界面尚未接入", StyleUIMuted)
 		}
 	}
 
@@ -764,8 +764,8 @@ func (s *Shell) button(rd *render.Renderer, tx text.System, r rectf, label strin
 func (s *Shell) sidePanel(rd *render.Renderer, tx text.System, r rectf, title string, closeR rectf, closeID hitID) {
 	rd.FillRect(r.x, r.y, r.w, r.h, ColorPanel)
 	rd.FillRect(r.x+r.w-1, r.y, 1, r.h, ColorBorder)
-	rd.FillRect(r.x, r.y+31, r.w, 1, ColorLine)
-	s.text(tx, r.x+12, rectf{r.x, r.y, r.w, 32}, title, StyleUIBold, false)
+	rd.FillRect(r.x, r.y+43, r.w, 1, ColorLine)
+	s.text(tx, r.x+12, rectf{r.x, r.y, r.w, 44}, title, StyleUIBold, false)
 	s.button(rd, tx, closeR, "×", closeID, false, StyleUI)
 }
 
@@ -775,8 +775,8 @@ func (s *Shell) drawPalette(rd *render.Renderer, tx text.System, l shellLayout) 
 	// 1px 边框 + 内面板。
 	rd.FillRect(l.palette.x, l.palette.y, l.palette.w, l.palette.h, ColorBorder)
 	rd.FillRect(l.palette.x+1, l.palette.y+1, l.palette.w-2, l.palette.h-2, ColorPanelHi)
-	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 8, l.palette.w, 28}, "命令", StyleUIBold, false)
-	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 34, l.palette.w, 22}, "Esc 关闭 · 搜索输入下一组接入", StyleUIMuted, false)
+	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 12, l.palette.w, 34}, "命令", StyleUIBold, false)
+	s.text(tx, l.palette.x+16, rectf{l.palette.x, l.palette.y + 48, l.palette.w, 30}, "Esc 关闭 · 搜索输入下一组接入", StyleUIMuted, false)
 	for i, label := range paletteLabels() {
 		r := l.paletteItems[i]
 		if s.Hover == hitPaletteItemBase+hitID(i) {
