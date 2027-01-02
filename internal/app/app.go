@@ -34,6 +34,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/logging"
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/render/gl"
 	platformwin "github.com/LingChingicecraft/ViriditasIntegratedStudium/platform_win"
 	"github.com/Zyko0/go-sdl3/sdl"
@@ -47,6 +48,9 @@ type Options struct {
 	// SmokeSecs > 0 时，主循环运行这么多秒后自动退出（冒烟测试用）。
 	// 0 表示正常交互模式，直到用户关闭窗口或按关闭按钮。
 	SmokeSecs int
+	// Logger 是 main 在窗口创建之前打开的崩溃追溯日志；nil 表示日志不可用
+	// （初始化失败），所有写日志调用都会变成安全空操作。
+	Logger *logging.Logger
 }
 
 // Run 启动 VIS 窗口并进入主循环，直到用户关闭窗口。
@@ -59,10 +63,13 @@ type Options struct {
 func Run(opts Options) error {
 	// 1. 定位并加载 SDL3 动态库。
 	//    单文件夹分发（C3）要求 DLL 与 exe 放在一起，所以优先找 exe 同目录。
+	//    阶段事件在调用“之前”写：若随后原生崩溃/卡死，最后一条日志就是
+	//    正在进入的阶段；失败时 main 会再记录 startup.failed。
 	dll, err := resolveSDLDLL(opts.SDLDLL)
 	if err != nil {
 		return err
 	}
+	opts.Logger.Info("sdl.load", map[string]any{"dll": dll})
 	if err := sdl.LoadLibrary(dll); err != nil {
 		return fmt.Errorf("加载 SDL3 (%s): %w", dll, err)
 	}
@@ -70,6 +77,7 @@ func Run(opts Options) error {
 
 	// 2. 初始化视频子系统。
 	//    只需要 VIDEO；音频/手柄等子系统 P1 不用，不初始化可以少碰驱动。
+	opts.Logger.Info("sdl.init", nil)
 	if err := sdl.Init(sdl.INIT_VIDEO); err != nil {
 		return fmt.Errorf("SDL_Init(VIDEO): %w", err)
 	}
@@ -78,6 +86,7 @@ func Run(opts Options) error {
 	// 3. 设置 GL 属性（Init 之后、CreateWindow 之前）。
 	//    目标基线是 OpenGL 3.3 core；3.3 覆盖项目承诺的最低硬件。
 	//    这里逐项检查错误：任何一项失败都说明驱动/平台不满足基线，不应继续。
+	opts.Logger.Info("gl.attributes", map[string]any{"major": 3, "minor": 3, "profile": "core"})
 	if err := sdl.GL_SetAttribute(sdl.GL_CONTEXT_MAJOR_VERSION, 3); err != nil {
 		return fmt.Errorf("GL_CONTEXT_MAJOR_VERSION: %w", err)
 	}
@@ -94,6 +103,7 @@ func Run(opts Options) error {
 
 	// 4. 建窗口（OPENGL + 可缩放）。
 	//    RESIZABLE 是必须的：A2/A3 的拖拽与尺寸语义都依赖可缩放窗口。
+	opts.Logger.Info("window.create", map[string]any{"title": "VIS", "width": 960, "height": 600})
 	win, err := sdl.CreateWindow("VIS", 960, 600, sdl.WINDOW_OPENGL|sdl.WINDOW_RESIZABLE)
 	if err != nil {
 		return fmt.Errorf("CreateWindow: %w", err)
@@ -102,6 +112,7 @@ func Run(opts Options) error {
 
 	// 5. 创建 GL context。
 	//    成功即说明 purego + SDL3 的零 cgo GL 路线可用（B1 判决）。
+	opts.Logger.Info("gl.context", nil)
 	ctx, err := sdl.GL_CreateContext(win)
 	if err != nil {
 		return fmt.Errorf("GL_CreateContext: %w", err)
@@ -111,6 +122,7 @@ func Run(opts Options) error {
 	// 6. 绑定 GL 入口。
 	//    go-gl/gl 不能零 cgo 构建（C1），所以按 B1 的路线自绑：
 	//    SDL_GL_GetProcAddress 取函数指针，purego.RegisterFunc 注册。
+	opts.Logger.Info("gl.bind", nil)
 	if err := gl.Bind(); err != nil {
 		return fmt.Errorf("绑定 GL 入口: %w", err)
 	}
@@ -122,6 +134,9 @@ func Run(opts Options) error {
 	if err != nil {
 		return err
 	}
+	// 版本是成功后才有的信息，所以这条事件写在检查之后；失败由 main 的
+	// startup.failed 记录，前面已有 gl.bind 说明进行到哪一步。
+	opts.Logger.Info("gl.version", map[string]any{"major": major, "minor": minor, "core": core})
 	if major != 3 || minor != 3 || !core {
 		return fmt.Errorf("GL 版本不是 3.3 core: %d.%d core=%v", major, minor, core)
 	}
@@ -154,8 +169,16 @@ func Run(opts Options) error {
 		defer hook.Close()
 	}
 
-	// 12. 进入呼吸循环。
-	return eng.loop(opts.SmokeSecs)
+	// 12. 进入呼吸循环。loop.enter 在调用之前写，loop.exit 在返回后写；
+	//     若在循环里原生崩溃，最后一条日志就是 loop.enter。
+	opts.Logger.Info("loop.enter", map[string]any{"smoke_secs": opts.SmokeSecs})
+	loopErr := eng.loop(opts.SmokeSecs)
+	if loopErr != nil {
+		opts.Logger.Info("loop.exit", map[string]any{"error": loopErr.Error()})
+	} else {
+		opts.Logger.Info("loop.exit", nil)
+	}
+	return loopErr
 }
 
 // resolveSDLDLL 决定 SDL3.dll 的路径：显式参数 > exe 同目录 > 系统搜索路径。

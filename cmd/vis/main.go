@@ -1,8 +1,9 @@
 // Command vis 是 VIS 的入口。
 //
-// main 只做三件事：解析命令行、把参数交给 internal/app 或 CLI 子命令、
-// 把错误写到 stderr。所有业务逻辑都在 internal/ 及其下层，main 里不放
-// 任何窗口/GL/文件逻辑，这样 main 可以保持极薄，也方便后续给 app 写测试。
+// main 包只做参数解析与模式分派：把参数交给 internal/app、CLI 子命令，
+// 或由 runGUI 初始化崩溃日志并启动窗口；错误写 stderr。日志必须在窗口
+// 之前打开，所以 runGUI 负责 OpenDefault、panic 捕获与 session.end 收尾；
+// 其余业务逻辑都在 internal/ 及其下层，main 不直接操作 SDL/GL 窗口逻辑，
 //
 // 退出码约定：0 = 正常关闭窗口；1 = 启动失败（DLL 加载、SDL 初始化、
 // GL 建上下文或版本不符）。错误信息带 "vis:" 前缀，便于在日志里定位。
@@ -54,8 +55,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/app"
+	"github.com/LingChingicecraft/ViriditasIntegratedStudium/internal/logging"
 )
 
 func main() {
@@ -82,12 +85,57 @@ func main() {
 		return
 	}
 
-	// 把参数交给组装根；出错时 main 只负责打印和退出码，不做恢复。
-	if err := app.Run(app.Options{
-		SDLDLL:    *dll,
-		SmokeSecs: *smoke,
-	}); err != nil {
-		fmt.Fprintln(os.Stderr, "vis:", err)
-		os.Exit(1)
+	// GUI 模式：日志在窗口之前由 runGUI 打开，并负责 panic/退出收尾。
+	// -build 等 CLI 模式不写日志（用户确认：F5 构建不进入崩溃日志）。
+	os.Exit(runGUI(*dll, *smoke))
+}
+
+// runGUI 启动日志 + 窗口 + 主循环，并保证任何退出路径都写 session.end。
+//
+// 顺序：
+//  1. OpenDefault 打开 data/logs 并写 session.start；
+//  2. 安装 defer：panic 捕获 → session.end → Close；
+//  3. 调用 app.Run；失败记录 startup.failed；
+//  4. 返回退出码（main 最后 os.Exit）。
+//
+// 为什么把日志放在 runGUI 而不是 app.Run：日志必须先于 SDL/窗口启动，
+// 而且 main 是唯一知道退出码与 panic 捕获点的地方；app 只负责阶段事件。
+// 日志初始化失败不阻止启动：错误写 stderr，Logger 传 nil，所有日志调用
+// 变成空操作（logging.Logger 的方法对 nil 安全）。
+func runGUI(dll string, smoke int) (exitCode int) {
+	logger, err := logging.OpenDefault()
+	if err != nil {
+		// 没有日志总比打不开窗口好；双击时 stderr 可能不可见，但程序继续。
+		fmt.Fprintln(os.Stderr, "vis: 日志初始化失败:", err)
 	}
+	if logger != nil {
+		// 注意：recover 的 defer 必须在 app.Run 之前安装；否则启动阶段的 panic
+		// 不会被记录。这里同时保证 session.end 在正常/异常退出时都落盘。
+		defer func() {
+			// recover 只覆盖当前（main）goroutine；其他 goroutine 的 panic
+			// 会由 Go runtime 直接终止进程，这是已知边界。
+			if r := recover(); r != nil {
+				logger.Panic(r, debug.Stack())
+				exitCode = 1
+			}
+			// 无论正常退出还是 panic，都写 session.end 再关闭文件。
+			logger.End(exitCode)
+			_ = logger.Close()
+		}()
+	}
+
+	if err := app.Run(app.Options{
+		SDLDLL:    dll,
+		SmokeSecs: smoke,
+		Logger:    logger,
+	}); err != nil {
+		// app.Run 的失败大多是启动阶段；阶段事件（sdl.load 等）已由 app
+		// 在进入前记录，这里补一条总错误，便于直接看出失败原因。
+		if logger != nil {
+			logger.Error("startup.failed", map[string]any{"error": err.Error()})
+		}
+		fmt.Fprintln(os.Stderr, "vis:", err)
+		return 1
+	}
+	return 0
 }
